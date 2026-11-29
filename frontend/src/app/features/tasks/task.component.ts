@@ -40,11 +40,13 @@ export class TaskComponent implements OnInit {
     return due < today;
   }
 
-  openAddTaskDialog() {
-    this.dialog.open(TaskDialogComponent, { width: '500px' })
-      .afterClosed().subscribe(res => {
-        if (res) this.snackBar.open('Task created!', 'Close', { duration: 3000 });
-      });
+  openAddTaskDialog(type: 'one-off' | 'recurring' = 'one-off') {
+    this.dialog.open(TaskDialogComponent, {
+      width: '500px',
+      data: { defaultRecurring: type === 'recurring' }
+    }).afterClosed().subscribe(res => {
+      if (res) this.snackBar.open('Task created!', 'Close', { duration: 3000 });
+    });
   }
 
   openEditTaskDialog(task: Task) {

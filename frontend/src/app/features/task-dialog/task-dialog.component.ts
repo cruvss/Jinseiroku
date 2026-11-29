@@ -35,7 +35,7 @@ export class TaskDialogComponent implements OnInit {
   private fb = inject(FormBuilder);
   private dialogRef = inject(MatDialogRef<TaskDialogComponent>);
   private taskService = inject(TaskService);
-  public data: { task?: Task } = inject(MAT_DIALOG_DATA) || {};
+  public data: { task?: Task; defaultRecurring?: boolean } = inject(MAT_DIALOG_DATA) || {};
 
   categories = ['Home', 'Health', 'Finance', 'Work', 'Auto', 'Personal', 'Government','Utilities','Others'];
   cycleTypes = ['DAYS', 'WEEKS', 'MONTHS', 'YEARS'];
@@ -80,6 +80,9 @@ export class TaskDialogComponent implements OnInit {
         cycleType: t.cycleType || 'MONTHS'
       });
       this.updateCycleValidators(t.isRecurring);
+    } else if (this.data?.defaultRecurring) {
+      this.form.patchValue({ isRecurring: true });
+      this.updateCycleValidators(true);
     }
   }
 

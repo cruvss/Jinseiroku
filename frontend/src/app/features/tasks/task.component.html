@@ -1,12 +1,9 @@
 <div class="tasks-container">
   <div class="tasks-header">
     <div>
-      <h1>Tasks & Life Maintenance</h1>
+      <h1>Tasks &amp; Life Maintenance</h1>
       <p class="subtitle">Manage one-off to-dos and automate recurring life events.</p>
     </div>
-    <button class="add-task-btn" (click)="openAddTaskDialog()">
-      <mat-icon>add</mat-icon> New Task
-    </button>
   </div>
 
   <div class="tasks-layout">
@@ -15,6 +12,9 @@
       <div class="column-header">
         <mat-icon class="todo-icon">playlist_add_check</mat-icon>
         <h2>One-off To-Dos</h2>
+        <button class="add-task-btn column-add-btn" (click)="openAddTaskDialog('one-off')">
+          <mat-icon>add</mat-icon> Add To-Do
+        </button>
       </div>
 
       <div class="task-list">
@@ -51,6 +51,9 @@
       <div class="column-header">
         <mat-icon class="recurring-icon">autorenew</mat-icon>
         <h2>Recurring Maintenance</h2>
+        <button class="add-task-btn column-add-btn recurring-add-btn" (click)="openAddTaskDialog('recurring')">
+          <mat-icon>add</mat-icon> Add Recurring
+        </button>
       </div>
 
       <div class="task-list">
