@@ -111,17 +111,6 @@
   }
 }
 
-.recurring-add-btn {
-  background-color: rgba($accent, 0.12);
-  color: $accent;
-  border: 1px solid rgba($accent, 0.3);
-
-  &:hover {
-    background-color: $accent;
-    color: $btn-dark;
-    border-color: $accent;
-  }
-}
 
 .task-list {
   display: flex;
