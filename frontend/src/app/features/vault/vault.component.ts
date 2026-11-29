@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -9,8 +9,10 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
-import { MatTableModule } from '@angular/material/table';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatChipsModule } from '@angular/material/chips';
+import { MatDividerModule } from '@angular/material/divider';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 import { CryptoService } from '../../core/services/crypto.service';
@@ -28,7 +30,33 @@ interface DocumentMetadata {
   expiryDate?: string;
   // decrypted locally
   decryptedName?: string;
+  // metadata fields (local only until PATCH endpoint exists)
+  localNotes?: string;
+  localTags?: string;
 }
+
+/** Returns a Material icon name fitting a MIME type or file extension. */
+function fileIcon(doc: DocumentMetadata): string {
+  const name = (doc.decryptedName || '').toLowerCase();
+  const mime = (doc.mimeType || '').toLowerCase();
+  if (mime.startsWith('image/')) return 'image';
+  if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'picture_as_pdf';
+  if (mime.startsWith('video/')) return 'videocam';
+  if (mime.startsWith('audio/')) return 'audiotrack';
+  if (name.endsWith('.zip') || name.endsWith('.rar') || name.endsWith('.7z')) return 'folder_zip';
+  if (name.endsWith('.xls') || name.endsWith('.xlsx') || name.endsWith('.csv')) return 'table_chart';
+  if (name.endsWith('.doc') || name.endsWith('.docx')) return 'description';
+  if (name.endsWith('.ppt') || name.endsWith('.pptx')) return 'slideshow';
+  return 'insert_drive_file';
+}
+
+const CATEGORY_ICONS: Record<string, string> = {
+  Documents:   'folder',
+  Credentials: 'lock',
+  Finance:     'account_balance',
+  Personal:    'person',
+  Others:      'more_horiz',
+};
 
 @Component({
   selector: 'app-vault',
@@ -44,56 +72,89 @@ interface DocumentMetadata {
     MatSelectModule,
     MatDatepickerModule,
     MatNativeDateModule,
-    MatTableModule,
     MatProgressSpinnerModule,
-    MatSnackBarModule
+    MatSnackBarModule,
+    MatChipsModule,
+    MatDividerModule,
+    MatTooltipModule,
   ],
   templateUrl: 'vault.component.html',
   styleUrls: ['vault.component.scss']
 })
 export class VaultComponent implements OnInit {
+  @ViewChild('fileInput') fileInputRef!: ElementRef<HTMLInputElement>;
+
   private http = inject(HttpClient);
   private fb = inject(FormBuilder);
   protected cryptoService = inject(CryptoService);
   private authService = inject(AuthService);
   private snackBar = inject(MatSnackBar);
 
-  // Session Unlock Password Form
+  // ── Forms ──────────────────────────────────────────────────────────
   unlockForm: FormGroup = this.fb.group({
     password: ['', [Validators.required]]
   });
 
-  // Upload Form
   uploadForm: FormGroup = this.fb.group({
-    category: ['Documents', Validators.required],
-    expiryDate: [null],
-    notes: ['']
+    category:       ['Documents', Validators.required],
+    customFileName: [''],
+    expiryDate:     [null],
+    notes:          ['']
   });
 
-  selectedFile: File | null = null;
-  documents = signal<DocumentMetadata[]>([]);
-  isLoading = signal(false);
-  isUploading = signal(false);
+  // ── State signals ──────────────────────────────────────────────────
+  selectedFile   = signal<File | null>(null);
+  documents      = signal<DocumentMetadata[]>([]);
+  isLoading      = signal(false);
+  isUploading    = signal(false);
+  isDragging     = signal(false);
+  selectedDoc    = signal<DocumentMetadata | null>(null);
+  isSavingMeta   = signal(false);
+  expandedCategories = signal<Set<string>>(new Set(['Documents', 'Personal']));
+
+  // ── Derived state ──────────────────────────────────────────────────
   categories = ['Documents', 'Credentials', 'Finance', 'Personal', 'Others'];
 
+  /** Documents grouped by category, in canonical order. */
+  groupedDocs = computed<{ category: string; icon: string; docs: DocumentMetadata[] }[]>(() => {
+    const map = new Map<string, DocumentMetadata[]>();
+    for (const cat of this.categories) map.set(cat, []);
+    for (const doc of this.documents()) {
+      const cat = doc.category || 'Others';
+      if (!map.has(cat)) map.set(cat, []);
+      map.get(cat)!.push(doc);
+    }
+    return [...map.entries()]
+      .filter(([, docs]) => docs.length > 0)
+      .map(([category, docs]) => ({
+        category,
+        icon: CATEGORY_ICONS[category] ?? 'folder',
+        docs,
+      }));
+  });
+
+  /** Expose the fileIcon helper to the template. */
+  fileIcon = fileIcon;
+
+  // ── Lifecycle ──────────────────────────────────────────────────────
   ngOnInit() {
     if (this.cryptoService.hasActiveSession()) {
       this.loadDocuments();
     }
   }
 
-  // Prompt user to unlock Vault (derive KEK) if reloaded or session cleared
+  // ── Vault unlock ───────────────────────────────────────────────────
   async onUnlock() {
     if (this.unlockForm.invalid) return;
     this.isLoading.set(true);
     try {
-      const email = localStorage.getItem('user_email') || ''; 
+      const email = localStorage.getItem('user_email') || '';
       this.http.get<ApiResponse<VaultParamsResponse>>(`${environment.apiUrl}/auth/salt?email=${email}`).subscribe({
         next: async (res) => {
           const params = res.data;
           const password = this.unlockForm.value.password;
           await this.cryptoService.initializeSession(password, params.encryptionSalt);
-          
+
           if (params.encryptedKekVerification) {
             const isCorrect = await this.cryptoService.verifyKek(params.encryptedKekVerification);
             if (!isCorrect) {
@@ -103,7 +164,6 @@ export class VaultComponent implements OnInit {
               return;
             }
           } else {
-            // Legacy / first unlock: auto-generate and save the verification token
             try {
               const verification = await this.cryptoService.generateKekVerification();
               this.authService.saveKekVerification(verification).subscribe({
@@ -114,7 +174,7 @@ export class VaultComponent implements OnInit {
               console.error('Failed to auto-generate KEK verification', e);
             }
           }
-          
+
           this.loadDocuments();
         },
         error: () => {
@@ -128,37 +188,75 @@ export class VaultComponent implements OnInit {
     }
   }
 
+  // ── File selection & drag-drop ─────────────────────────────────────
   onFileSelected(e: Event) {
     const input = e.target as HTMLInputElement;
     if (input.files && input.files.length > 0) {
-      this.selectedFile = input.files[0];
+      this._setFile(input.files[0]);
     }
   }
 
+  onDragOver(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.isDragging.set(true);
+  }
+
+  onDragLeave(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.isDragging.set(false);
+  }
+
+  onDrop(e: DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.isDragging.set(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) this._setFile(file);
+  }
+
+  private _setFile(file: File) {
+    this.selectedFile.set(file);
+    // Pre-fill custom name with file's original name (user can edit)
+    const withoutExt = file.name.replace(/\.[^/.]+$/, '');
+    const ext = file.name.includes('.') ? '.' + file.name.split('.').pop() : '';
+    this.uploadForm.patchValue({ customFileName: withoutExt + ext });
+  }
+
+  clearFile() {
+    this.selectedFile.set(null);
+    this.uploadForm.patchValue({ customFileName: '' });
+    if (this.fileInputRef?.nativeElement) {
+      this.fileInputRef.nativeElement.value = '';
+    }
+  }
+
+  // ── Upload ─────────────────────────────────────────────────────────
   async onUpload() {
-    if (!this.selectedFile || !this.cryptoService.hasActiveSession()) return;
+    if (!this.selectedFile() || !this.cryptoService.hasActiveSession()) return;
     this.isUploading.set(true);
 
     try {
-      // 1. Generate DEK (Data Encryption Key)
+      const file = this.selectedFile()!;
+      const customName = (this.uploadForm.value.customFileName || '').trim() || file.name;
+
+      // 1. Generate DEK
       const dek = await this.cryptoService.generateDEK();
 
-      // 2. Encrypt File Bytes
-      const fileBytes = await this.selectedFile.arrayBuffer();
+      // 2. Encrypt file bytes
+      const fileBytes = await file.arrayBuffer();
       const encryptedFile = await this.cryptoService.encryptFile(fileBytes, dek);
 
-      // 3. Encrypt Metadata (File Name)
-      // We prepend the IV to the filename ciphertext, or store it in a standard envelope
-      const encryptedNameObj = await this.cryptoService.encryptText(this.selectedFile.name, dek);
+      // 3. Encrypt metadata (custom or original name)
+      const encryptedNameObj = await this.cryptoService.encryptText(customName, dek);
       const namePayload = `${encryptedNameObj.iv}:${encryptedNameObj.ciphertext}`;
 
-      // 4. Wrap DEK with session KEK (Argon2 derived)
+      // 4. Wrap DEK with session KEK
       const wrappedDek = await this.cryptoService.wrapDEK(dek);
 
-      // 5. Build Multipart Request
+      // 5. Build multipart request
       const formData = new FormData();
-      const blob = new Blob([encryptedFile.ciphertext], { type: 'application/octet-stream' });
-      
       const ivBytes = encryptedFile.iv;
       const combinedBlob = new Blob([ivBytes as BufferSource, encryptedFile.ciphertext], { type: 'application/octet-stream' });
 
@@ -173,24 +271,27 @@ export class VaultComponent implements OnInit {
       this.http.post(`${environment.apiUrl}/vault/documents`, formData).subscribe({
         next: () => {
           this.isUploading.set(false);
-          this.selectedFile = null;
+          this.snackBar.open('Document encrypted & uploaded!', 'Close', { duration: 3000 });
+          // Reset everything
+          this.clearFile();
           this.uploadForm.reset({ category: 'Documents' });
           this.loadDocuments();
         },
         error: (err) => {
-          console.error(err);
           this.isUploading.set(false);
           const errorMsg = err.error?.message || 'Upload failed.';
-          this.snackBar.open(errorMsg, 'Close', { duration: 6000 });        }
+          this.snackBar.open(errorMsg, 'Close', { duration: 6000 });
+        }
       });
 
     } catch (e) {
       console.error(e);
       this.isUploading.set(false);
-      alert('Encryption/Upload process failed.');
+      this.snackBar.open('Encryption/Upload process failed.', 'Close', { duration: 5000 });
     }
   }
 
+  // ── Load documents ─────────────────────────────────────────────────
   loadDocuments() {
     this.isLoading.set(true);
     this.http.get<{ data: { content: DocumentMetadata[] } }>(`${environment.apiUrl}/vault/documents`).subscribe({
@@ -198,10 +299,7 @@ export class VaultComponent implements OnInit {
         const docs = res.data.content;
         for (const doc of docs) {
           try {
-            // Unwrap DEK using KEK
             const dek = await this.cryptoService.unwrapDEK(doc.encryptedDek);
-
-            // Decrypt File Name
             const [ivBase64, nameCipherBase64] = doc.fileNameEncrypted.split(':');
             doc.decryptedName = await this.cryptoService.decryptText(nameCipherBase64, dek, ivBase64);
           } catch (e) {
@@ -215,22 +313,66 @@ export class VaultComponent implements OnInit {
     });
   }
 
+  // ── Category folder toggle ─────────────────────────────────────────
+  toggleCategory(category: string) {
+    const current = new Set(this.expandedCategories());
+    if (current.has(category)) {
+      current.delete(category);
+    } else {
+      current.add(category);
+    }
+    this.expandedCategories.set(current);
+  }
+
+  isCategoryExpanded(category: string): boolean {
+    return this.expandedCategories().has(category);
+  }
+
+  // ── Metadata panel ─────────────────────────────────────────────────
+  openMetadata(doc: DocumentMetadata) {
+    if (this.selectedDoc()?.id === doc.id) {
+      // Toggle off if same doc clicked
+      this.selectedDoc.set(null);
+      return;
+    }
+    this.selectedDoc.set(doc);
+  }
+
+  closeMetadata() {
+    this.selectedDoc.set(null);
+  }
+
+  saveMetadata() {
+    const doc = this.selectedDoc();
+    if (!doc) return;
+    this.isSavingMeta.set(true);
+
+    // TODO: call PATCH /vault/documents/:id with encrypted notes/tags once backend endpoint is ready
+    this.http.patch(`${environment.apiUrl}/vault/documents/${doc.id}`, {
+      notes: doc.localNotes || '',
+      tags:  doc.localTags  || '',
+    }).subscribe({
+      next: () => {
+        this.isSavingMeta.set(false);
+        this.snackBar.open('Metadata saved!', 'Close', { duration: 3000 });
+      },
+      error: () => {
+        this.isSavingMeta.set(false);
+        this.snackBar.open('Could not save metadata (endpoint not yet available).', 'Close', { duration: 4000 });
+      }
+    });
+  }
+
+  // ── Download & Delete ─────────────────────────────────────────────
   async downloadFile(doc: DocumentMetadata) {
     this.isLoading.set(true);
     this.http.get(`${environment.apiUrl}/vault/documents/${doc.id}/download`, { responseType: 'arraybuffer' }).subscribe({
       next: async (buffer) => {
         try {
-          // 1. Unwrap DEK
           const dek = await this.cryptoService.unwrapDEK(doc.encryptedDek);
-
-          // 2. Extract IV (first 12 bytes of the downloaded buffer) and ciphertext
           const iv = new Uint8Array(buffer.slice(0, 12));
           const ciphertext = buffer.slice(12);
-
-          // 3. Decrypt file
           const decryptedBytes = await this.cryptoService.decryptFile(ciphertext, dek, iv);
-
-          // 4. Trigger browser download
           const blob = new Blob([decryptedBytes], { type: doc.mimeType || 'application/octet-stream' });
           const url = window.URL.createObjectURL(blob);
           const link = document.createElement('a');
@@ -239,26 +381,33 @@ export class VaultComponent implements OnInit {
           link.click();
           window.URL.revokeObjectURL(url);
         } catch (e) {
-          alert('Decryption failed.');
+          this.snackBar.open('Decryption failed.', 'Close', { duration: 4000 });
         }
         this.isLoading.set(false);
       },
       error: () => {
         this.isLoading.set(false);
-        alert('Download failed.');
+        this.snackBar.open('Download failed.', 'Close', { duration: 4000 });
       }
     });
   }
 
   deleteFile(doc: DocumentMetadata) {
     if (!confirm('Are you sure you want to permanently delete this document?')) return;
+    if (this.selectedDoc()?.id === doc.id) this.selectedDoc.set(null);
     this.isLoading.set(true);
     this.http.delete(`${environment.apiUrl}/vault/documents/${doc.id}`).subscribe({
       next: () => this.loadDocuments(),
       error: () => {
         this.isLoading.set(false);
-        alert('Delete failed.');
+        this.snackBar.open('Delete failed.', 'Close', { duration: 4000 });
       }
     });
+  }
+
+  formatSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 }

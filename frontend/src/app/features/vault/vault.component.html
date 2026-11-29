@@ -1,22 +1,70 @@
 <div class="vault-view">
+
   <!-- ════════ UNLOCKED STATE ════════ -->
   @if (cryptoService.hasActiveSession()) {
     <div class="vault-panel">
-      <!-- Upload Card -->
-      <mat-card class="card-style upload-card mb-2 ">
+
+      <!-- ── Upload Card ─────────────────────────────────── -->
+      <mat-card class="card-style upload-card mb-2">
         <mat-card-header>
-          <mat-card-title class="gradient-text"><mat-icon>lock</mat-icon> <span class="vault-upload">Add Encrypted Document</span></mat-card-title>
+          <mat-card-title class="gradient-text">
+            <mat-icon>lock</mat-icon>
+            <span class="vault-upload">Add Encrypted Document</span>
+          </mat-card-title>
         </mat-card-header>
+
         <mat-card-content class="mt-1">
           <form [formGroup]="uploadForm" (ngSubmit)="onUpload()" class="upload-form">
+
+            <!-- Drop zone -->
             <div class="file-input-wrapper">
-              <input type="file" (change)="onFileSelected($event)" id="file-picker" hidden />
-              <label for="file-picker" class="file-dropzone">
-                <mat-icon>cloud_upload</mat-icon>
-                <span>{{ selectedFile ? selectedFile.name : 'Select or drag a file here' }}</span>
+              <input
+                #fileInput
+                type="file"
+                (change)="onFileSelected($event)"
+                id="file-picker"
+                hidden />
+              <label
+                for="file-picker"
+                class="file-dropzone"
+                [class.drag-over]="isDragging()"
+                [class.has-file]="selectedFile()"
+                (dragover)="onDragOver($event)"
+                (dragleave)="onDragLeave($event)"
+                (drop)="onDrop($event)">
+                <mat-icon>{{ isDragging() ? 'file_download' : (selectedFile() ? 'insert_drive_file' : 'cloud_upload') }}</mat-icon>
+                <span class="dropzone-label">
+                  {{ isDragging() ? 'Drop to add file' : (selectedFile() ? selectedFile()!.name : 'Click or drag a file here') }}
+                </span>
+                @if (selectedFile()) {
+                  <span class="dropzone-size">{{ formatSize(selectedFile()!.size) }}</span>
+                } @else {
+                  <span class="dropzone-hint">Your file will be encrypted before upload</span>
+                }
               </label>
+              @if (selectedFile()) {
+                <button
+                  type="button"
+                  mat-icon-button
+                  class="clear-file-btn"
+                  (click)="clearFile()"
+                  matTooltip="Remove file">
+                  <mat-icon>close</mat-icon>
+                </button>
+              }
             </div>
 
+            <!-- Custom file name — only shown after a file is selected -->
+            @if (selectedFile()) {
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>File Name (rename)</mat-label>
+                <mat-icon matPrefix>edit</mat-icon>
+                <input matInput formControlName="customFileName" placeholder="e.g. Passport 2025" />
+                <mat-hint>Leave unchanged to keep original name</mat-hint>
+              </mat-form-field>
+            }
+
+            <!-- Category + Expiry -->
             <div class="meta-fields">
               <mat-form-field appearance="outline">
                 <mat-label>Category</mat-label>
@@ -29,82 +77,206 @@
 
               <mat-form-field appearance="outline">
                 <mat-label>Expiry Date</mat-label>
-                <input matInput [matDatepicker]="picker" formControlName="expiryDate">
+                <input matInput [matDatepicker]="picker" formControlName="expiryDate" />
                 <mat-datepicker-toggle matSuffix [for]="picker"></mat-datepicker-toggle>
                 <mat-datepicker #picker></mat-datepicker>
               </mat-form-field>
             </div>
 
-            <button mat-raised-button color="primary" class="full-width mt-1" type="submit" [disabled]="!selectedFile || isUploading()">
-              <mat-spinner diameter="20" *ngIf="isUploading()"></mat-spinner>
-              <span *ngIf="!isUploading()">Encrypt & Upload</span>
+            <button
+              mat-raised-button
+              color="primary"
+              class="full-width mt-1"
+              type="submit"
+              [disabled]="!selectedFile() || isUploading()">
+              @if (isUploading()) {
+                <mat-spinner diameter="20"></mat-spinner>
+                <span style="margin-left:8px">Encrypting & Uploading…</span>
+              } @else {
+                <mat-icon>security</mat-icon>
+                <span>Encrypt &amp; Upload</span>
+              }
             </button>
           </form>
         </mat-card-content>
       </mat-card>
 
-      <!-- Documents Table -->
+      <!-- ── Stored Safe Box ─────────────────────────────── -->
       <mat-card class="card-style">
         <mat-card-header>
-          <mat-card-title class="gradient-text">Stored Safe Box</mat-card-title>
+          <mat-card-title class="gradient-text">
+            <mat-icon>shield</mat-icon>
+            Stored Safe Box
+          </mat-card-title>
         </mat-card-header>
+
         <mat-card-content class="mt-2">
           @if (isLoading()) {
             <div class="text-center p-2">
               <mat-spinner diameter="40" style="margin: 0 auto;"></mat-spinner>
             </div>
           } @else if (documents().length === 0) {
-            <div class="text-center p-2">
-              <mat-icon style="font-size: 3rem; height:3rem; width:3rem; color: var(--text-light)">folder_open</mat-icon>
+            <div class="empty-vault">
+              <mat-icon>folder_open</mat-icon>
               <p>Your secure vault is empty.</p>
+              <span>Upload your first document above.</span>
             </div>
           } @else {
-            <table mat-table [dataSource]="documents()" class="full-width">
-              <ng-container matColumnDef="name">
-                <th mat-header-cell *matHeaderCellDef>Name</th>
-                <td mat-cell *matCellDef="let doc">
-                  <mat-icon style="vertical-align: middle; margin-right: 8px;">insert_drive_file</mat-icon>
-                  {{ doc.decryptedName }}
-                </td>
-              </ng-container>
+            <!-- Category folders -->
+            <div class="folder-list">
+              @for (group of groupedDocs(); track group.category) {
+                <!-- Folder header -->
+                <div class="folder-header" (click)="toggleCategory(group.category)">
+                  <div class="folder-left">
+                    <mat-icon class="folder-icon">
+                      {{ isCategoryExpanded(group.category) ? 'folder_open' : 'folder' }}
+                    </mat-icon>
+                    <span class="folder-name">{{ group.category }}</span>
+                    <span class="folder-count">{{ group.docs.length }}</span>
+                  </div>
+                  <mat-icon class="chevron" [class.expanded]="isCategoryExpanded(group.category)">
+                    chevron_right
+                  </mat-icon>
+                </div>
 
-              <ng-container matColumnDef="category">
-                <th mat-header-cell *matHeaderCellDef>Category</th>
-                <td mat-cell *matCellDef="let doc">{{ doc.category }}</td>
-              </ng-container>
+                <!-- Files inside folder -->
+                @if (isCategoryExpanded(group.category)) {
+                  <div class="folder-files">
+                    @for (doc of group.docs; track doc.id) {
+                      <div
+                        class="doc-row"
+                        [class.active]="selectedDoc()?.id === doc.id"
+                        (click)="openMetadata(doc)">
+                        <div class="doc-left">
+                          <mat-icon class="doc-icon">{{ fileIcon(doc) }}</mat-icon>
+                          <div class="doc-info">
+                            <span class="doc-name">{{ doc.decryptedName }}</span>
+                            <span class="doc-meta">{{ formatSize(doc.fileSizeBytes) }}
+                              @if (doc.expiryDate) { · Expires {{ doc.expiryDate }} }
+                            </span>
+                          </div>
+                        </div>
+                        <div class="doc-actions" (click)="$event.stopPropagation()">
+                          <button
+                            mat-icon-button
+                            (click)="downloadFile(doc)"
+                            matTooltip="Download & Decrypt">
+                            <mat-icon>download</mat-icon>
+                          </button>
+                          <button
+                            mat-icon-button
+                            color="warn"
+                            (click)="deleteFile(doc)"
+                            matTooltip="Delete">
+                            <mat-icon>delete</mat-icon>
+                          </button>
+                        </div>
+                      </div>
 
-              <ng-container matColumnDef="size">
-                <th mat-header-cell *matHeaderCellDef>Size</th>
-                <td mat-cell *matCellDef="let doc">{{ (doc.fileSizeBytes / 1024).toFixed(1) }} KB</td>
-              </ng-container>
+                      <!-- Inline Metadata Panel -->
+                      @if (selectedDoc()?.id === doc.id) {
+                        <div class="metadata-panel">
+                          <div class="meta-panel-header">
+                            <mat-icon>info</mat-icon>
+                            <span>Document Details</span>
+                            <button mat-icon-button class="meta-close" (click)="closeMetadata()">
+                              <mat-icon>close</mat-icon>
+                            </button>
+                          </div>
 
-              <ng-container matColumnDef="actions">
-                <th mat-header-cell *matHeaderCellDef>Actions</th>
-                <td mat-cell *matCellDef="let doc">
-                  <button mat-icon-button color="primary" (click)="downloadFile(doc)" title="Download & Decrypt">
-                    <mat-icon>download</mat-icon>
-                  </button>
-                  <button mat-icon-button color="warn" (click)="deleteFile(doc)" title="Delete">
-                    <mat-icon>delete</mat-icon>
-                  </button>
-                </td>
-              </ng-container>
+                          <div class="meta-panel-body">
+                            <div class="meta-info-grid">
+                              <div class="meta-info-item">
+                                <span class="meta-label">File Name</span>
+                                <span class="meta-value">{{ doc.decryptedName }}</span>
+                              </div>
+                              <div class="meta-info-item">
+                                <span class="meta-label">Category</span>
+                                <span class="meta-value">{{ doc.category }}</span>
+                              </div>
+                              <div class="meta-info-item">
+                                <span class="meta-label">Size</span>
+                                <span class="meta-value">{{ formatSize(doc.fileSizeBytes) }}</span>
+                              </div>
+                              <div class="meta-info-item">
+                                <span class="meta-label">Type</span>
+                                <span class="meta-value">{{ doc.mimeType || 'Unknown' }}</span>
+                              </div>
+                              @if (doc.expiryDate) {
+                                <div class="meta-info-item">
+                                  <span class="meta-label">Expires</span>
+                                  <span class="meta-value">{{ doc.expiryDate }}</span>
+                                </div>
+                              }
+                            </div>
 
-              <tr mat-header-row *matHeaderRowDef="['name', 'category', 'size', 'actions']"></tr>
-              <tr mat-row *matRowDef="let row; columns: ['name', 'category', 'size', 'actions'];"></tr>
-            </table>
+                            <mat-divider></mat-divider>
+
+                            <div class="meta-editable">
+                              <mat-form-field appearance="outline" class="full-width">
+                                <mat-label>Notes</mat-label>
+                                <textarea
+                                  matInput
+                                  rows="2"
+                                  placeholder="Add private notes…"
+                                  [(ngModel)]="doc.localNotes"
+                                  [ngModelOptions]="{standalone: true}">
+                                </textarea>
+                              </mat-form-field>
+
+                              <mat-form-field appearance="outline" class="full-width">
+                                <mat-label>Tags</mat-label>
+                                <input
+                                  matInput
+                                  placeholder="e.g. passport, travel, 2025"
+                                  [(ngModel)]="doc.localTags"
+                                  [ngModelOptions]="{standalone: true}" />
+                                <mat-hint>Comma-separated tags</mat-hint>
+                              </mat-form-field>
+                            </div>
+
+                            <div class="meta-actions">
+                              <button
+                                mat-stroked-button
+                                (click)="closeMetadata()">
+                                Cancel
+                              </button>
+                              <button
+                                mat-raised-button
+                                color="primary"
+                                (click)="saveMetadata()"
+                                [disabled]="isSavingMeta()">
+                                @if (isSavingMeta()) {
+                                  <mat-spinner diameter="16"></mat-spinner>
+                                } @else {
+                                  <mat-icon>save</mat-icon>
+                                }
+                                Save Metadata
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      }
+                    }
+                  </div>
+                }
+              }
+            </div>
           }
         </mat-card-content>
       </mat-card>
+
     </div>
   }
 
-  <!-- ════════ LOCKED STATE (PROMPT FOR MASTER KEY) ════════ -->
+  <!-- ════════ LOCKED STATE ════════ -->
   @else {
     <div class="unlock-panel">
       <mat-card class="card-style max-width-card">
         <mat-card-header>
-          <mat-card-title class="gradient-text text-center full-width">Unlock Vault</mat-card-title>
+          <mat-card-title class="gradient-text text-center full-width">
+            <mat-icon>lock</mat-icon> Unlock Vault
+          </mat-card-title>
         </mat-card-header>
         <mat-card-content class="mt-2">
           <p class="text-center mb-2">Please enter your master password to derive the decryption keys in memory.</p>
@@ -113,13 +285,23 @@
               <mat-label>Master Password</mat-label>
               <input matInput type="password" formControlName="password" />
             </mat-form-field>
-            <button mat-raised-button color="primary" class="full-width mt-1" type="submit" [disabled]="unlockForm.invalid || isLoading()">
-              <mat-spinner diameter="20" *ngIf="isLoading()"></mat-spinner>
-              <span *ngIf="!isLoading()">Derive Keys & Unlock</span>
+            <button
+              mat-raised-button
+              color="primary"
+              class="full-width mt-1"
+              type="submit"
+              [disabled]="unlockForm.invalid || isLoading()">
+              @if (isLoading()) {
+                <mat-spinner diameter="20"></mat-spinner>
+              } @else {
+                <mat-icon>key</mat-icon>
+                <span>Derive Keys &amp; Unlock</span>
+              }
             </button>
           </form>
         </mat-card-content>
       </mat-card>
     </div>
   }
+
 </div>

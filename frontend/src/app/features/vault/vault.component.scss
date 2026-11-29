@@ -1,7 +1,14 @@
 @use '../../../styles-variables.scss' as *;
 
+// ── Layout ─────────────────────────────────────────────────────────────
 .vault-view {
   padding: 1rem;
+}
+
+.vault-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
 }
 
 .unlock-panel {
@@ -16,12 +23,15 @@
   }
 }
 
+// ── Upload form ────────────────────────────────────────────────────────
 .upload-form {
   display: flex;
   flex-direction: column;
   gap: 1rem;
 
   .file-input-wrapper {
+    position: relative;
+
     .file-dropzone {
       display: flex;
       flex-direction: column;
@@ -29,24 +39,73 @@
       justify-content: center;
       border: 2px dashed $border;
       border-radius: 12px;
-      padding: 2.5rem;
+      padding: 2rem;
       cursor: pointer;
       background: rgba($dark, 0.02);
-      transition: all 0.3s ease;
+      transition: all 0.25s ease;
       color: $muted;
-      
+      text-align: center;
 
       mat-icon {
-        font-size: 3rem;
-        height: 3rem;
-        width: 3rem;
+        font-size: 2.5rem;
+        height: 2.5rem;
+        width: 2.5rem;
         margin-bottom: 0.5rem;
+        transition: color 0.2s;
+      }
+
+      .dropzone-label {
+        font-size: 0.95rem;
+        font-weight: 500;
+        color: $dark;
+        margin-bottom: 0.25rem;
+      }
+
+      .dropzone-size {
+        font-size: 0.8rem;
+        color: $accent;
+        font-weight: 600;
+      }
+
+      .dropzone-hint {
+        font-size: 0.75rem;
+        color: $muted;
+        margin-top: 0.2rem;
       }
 
       &:hover {
-        background: rgba($dark, 0.05);
+        background: rgba($accent, 0.05);
         border-color: $accent;
+
+        mat-icon { color: $accent; }
       }
+
+      &.drag-over {
+        background: rgba($accent, 0.1);
+        border-color: $accent;
+        border-style: solid;
+        transform: scale(1.01);
+
+        mat-icon { color: $accent; }
+      }
+
+      &.has-file {
+        border-style: solid;
+        border-color: $accent-dark;
+        background: rgba($accent, 0.06);
+
+        mat-icon { color: $accent; }
+      }
+    }
+
+    .clear-file-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      color: $muted;
+      transition: color 0.2s;
+
+      &:hover { color: #e57373; }
     }
   }
 
@@ -57,16 +116,284 @@
   }
 }
 
-table {
-  background: transparent !important;
-  color: $dark !important;
+// ── Stored Safe Box — folder list ──────────────────────────────────────
+.empty-vault {
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: $muted;
 
-  th {
-    color: $muted !important;
+  mat-icon {
+    font-size: 3rem;
+    height: 3rem;
+    width: 3rem;
+    display: block;
+    margin: 0 auto 0.75rem;
+  }
+
+  p {
+    font-size: 1rem;
+    font-weight: 500;
+    color: $dark;
+    margin-bottom: 0.25rem;
+  }
+
+  span {
+    font-size: 0.85rem;
+  }
+}
+
+.folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+// Folder header row
+.folder-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.18s ease;
+
+  &:hover {
+    background: rgba($accent, 0.07);
+  }
+
+  .folder-left {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .folder-icon {
+    color: $accent;
+    font-size: 1.3rem;
+    height: 1.3rem;
+    width: 1.3rem;
+  }
+
+  .folder-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: $dark;
+  }
+
+  .folder-count {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba($accent, 0.15);
+    color: $accent;
+    line-height: 1.5;
+  }
+
+  .chevron {
+    color: $muted;
+    font-size: 1.1rem;
+    height: 1.1rem;
+    width: 1.1rem;
+    transition: transform 0.2s ease;
+
+    &.expanded {
+      transform: rotate(90deg);
+    }
+  }
+}
+
+// Files inside a folder
+.folder-files {
+  margin-left: 1.25rem;
+  border-left: 1px solid $border;
+  padding-left: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0.4rem;
+}
+
+// Individual file row
+.doc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: rgba($dark, 0.04);
+  }
+
+  &.active {
+    background: rgba($accent, 0.08);
+    border-left: 3px solid $accent;
+    padding-left: calc(0.6rem - 3px);
+  }
+
+  .doc-left {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .doc-icon {
+    color: $muted;
+    font-size: 1.2rem;
+    height: 1.2rem;
+    width: 1.2rem;
+    flex-shrink: 0;
+  }
+
+  .doc-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .doc-name {
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: $dark;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .doc-meta {
+    font-size: 0.75rem;
+    color: $muted;
+  }
+
+  .doc-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.1rem;
+    flex-shrink: 0;
+
+    button {
+      color: $muted;
+      transition: color 0.15s;
+
+      &:hover { color: $accent; }
+      &[color="warn"]:hover { color: #e57373; }
+    }
+  }
+}
+
+// ── Metadata panel (inline, below the clicked doc row) ─────────────────
+.metadata-panel {
+  margin: 0 0.4rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid rgba($accent, 0.3);
+  background: rgba($accent, 0.04);
+  overflow: hidden;
+  animation: slideDown 0.2s ease;
+
+  @keyframes slideDown {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .meta-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    background: rgba($accent, 0.1);
+    border-bottom: 1px solid rgba($accent, 0.2);
+
+    mat-icon {
+      color: $accent;
+      font-size: 1.1rem;
+      height: 1.1rem;
+      width: 1.1rem;
+    }
+
+    span {
+      font-weight: 600;
+      font-size: 0.88rem;
+      color: $dark;
+      flex: 1;
+    }
+
+    .meta-close {
+      color: $muted;
+      width: 28px;
+      height: 28px;
+      line-height: 28px;
+
+      mat-icon {
+        font-size: 1rem;
+        height: 1rem;
+        width: 1rem;
+        color: $muted;
+      }
+    }
+  }
+
+  .meta-panel-body {
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .meta-info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 0.5rem 1rem;
+  }
+
+  .meta-info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .meta-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: $muted;
     font-weight: 600;
   }
 
-  td {
-    color: $dark !important;
+  .meta-value {
+    font-size: 0.85rem;
+    color: $dark;
+    word-break: break-all;
+  }
+
+  .meta-editable {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .meta-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    padding-top: 0.25rem;
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
   }
 }
+
+// ── Shared utilities ───────────────────────────────────────────────────
+.full-width  { width: 100%; }
+.text-center { text-align: center; }
+.mt-1        { margin-top: 0.75rem; }
+.mt-2        { margin-top: 1rem; }
+.mb-2        { margin-bottom: 1.25rem; }
+.p-2         { padding: 1rem; }
