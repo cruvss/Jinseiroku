@@ -91,10 +91,12 @@
               [disabled]="!selectedFile() || isUploading()">
               @if (isUploading()) {
                 <mat-spinner diameter="20"></mat-spinner>
-                <span style="margin-left:8px">Encrypting & Uploading…</span>
+                <span style="margin-left:8px">Encrypting &amp; Uploading…</span>
               } @else {
-                <mat-icon>security</mat-icon>
-                <span>Encrypt &amp; Upload</span>
+                <ng-container>
+                  <mat-icon>security</mat-icon>
+                  <span>Encrypt &amp; Upload</span>
+                </ng-container>
               }
             </button>
           </form>
@@ -294,8 +296,10 @@
               @if (isLoading()) {
                 <mat-spinner diameter="20"></mat-spinner>
               } @else {
-                <mat-icon>key</mat-icon>
-                <span>Derive Keys &amp; Unlock</span>
+                <ng-container>
+                  <mat-icon>key</mat-icon>
+                  <span>Derive Keys &amp; Unlock</span>
+                </ng-container>
               }
             </button>
           </form>
